@@ -37,8 +37,24 @@ export function TeacherDashboardPage() {
   const [message, setMessage] = useState<string | null>(null)
 
   useEffect(() => {
-    if (!participant || participant.role !== 'teacher') {
-      navigate('/teacher/login')
+    let cancelled = false
+    async function guard() {
+      if (!participant || participant.role !== 'teacher') {
+        navigate('/teacher/login')
+        return
+      }
+      const supabase = tryGetSupabase()
+      if (!supabase) return
+      const { data } = await supabase.auth.getSession()
+      if (cancelled) return
+      if (!data.session?.user) {
+        useSessionStore.getState().clearLocalSession()
+        navigate('/teacher/login')
+      }
+    }
+    void guard()
+    return () => {
+      cancelled = true
     }
   }, [participant, navigate])
 

@@ -17,11 +17,12 @@ function markForAnswer(
   if (!answer?.value) {
     return { kind: 'waiting' as const, label: 'Waiting' }
   }
+  // Teams Share: show that they answered, never reveal grades on the shared screen.
   if (shareSafe) {
     return { kind: 'answered' as const, label: 'Answered' }
   }
   if (answer.needsReview || answer.isCorrect == null) {
-    return { kind: 'waiting' as const, label: 'Pending' }
+    return { kind: 'answered' as const, label: 'Needs review' }
   }
   if (answer.isCorrect) {
     return { kind: 'correct' as const, label: 'Correct' }
@@ -117,11 +118,20 @@ export function LiveAssessmentWorkspace({
           ) : null}
           <Button
             size="sm"
+            variant="secondary"
+            data-testid="prev-question"
+            disabled={busy || index <= 0}
+            onClick={() => void moveQuestion(-1)}
+          >
+            Previous
+          </Button>
+          <Button
+            size="sm"
             data-testid="next-question"
             disabled={busy || index >= PRE_POST_QUESTIONS.length - 1}
             onClick={() => void moveQuestion(1)}
           >
-            Next Question
+            Send Next Question
           </Button>
         </div>
       </div>
@@ -141,7 +151,7 @@ export function LiveAssessmentWorkspace({
 
         <section className="flex min-h-0 flex-col rounded-[24px] border border-[var(--color-border)] bg-white/95 p-4 shadow-sm">
           <h3 className="mb-3 shrink-0 text-[13px] font-extrabold uppercase tracking-[0.12em] text-[#8062B9]">
-            Students
+            Student answers
           </h3>
           <div className="min-h-0 flex-1 space-y-2 overflow-y-auto pr-1">
             {rows.length === 0 ? (
@@ -153,14 +163,31 @@ export function LiveAssessmentWorkspace({
                 return (
                   <div
                     key={row.participantId}
-                    className="flex items-center justify-between gap-3 rounded-[16px] bg-[var(--color-cream)] px-3 py-2.5"
+                    className="rounded-[16px] bg-[var(--color-cream)] px-3 py-2.5"
                     data-testid="live-student-answer-row"
                     data-mark={mark.kind}
+                    data-answer={answer?.value ?? ''}
                   >
-                    <p className="min-w-0 truncate text-[18px] font-bold leading-snug text-[var(--color-text-heading)] sm:text-[20px]">
-                      {row.displayName}
-                    </p>
-                    <MarkIcon kind={mark.kind} label={mark.label} />
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-[18px] font-bold leading-snug text-[var(--color-text-heading)] sm:text-[20px]">
+                          {row.displayName}
+                        </p>
+                        {answer?.value ? (
+                          <p
+                            className="mt-1 break-words text-[16px] font-semibold text-[var(--color-text-primary)]"
+                            data-testid="live-student-answer-text"
+                          >
+                            {answer.value}
+                          </p>
+                        ) : (
+                          <p className="mt-1 text-[14px] text-[var(--color-text-muted)]">
+                            Waiting for answer…
+                          </p>
+                        )}
+                      </div>
+                      <MarkIcon kind={mark.kind} label={mark.label} />
+                    </div>
                   </div>
                 )
               })

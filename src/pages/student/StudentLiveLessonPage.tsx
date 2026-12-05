@@ -35,7 +35,7 @@ export function StudentLiveLessonPage() {
   const navigate = useNavigate()
   const session = useSessionStore((s) => s.session)
   const participant = useSessionStore((s) => s.participant)
-  const { syncStatus, lastSyncAt, lastLatencyMs } = useSessionRealtime(session?.id)
+  const { syncStatus } = useSessionRealtime(session?.id)
   const { timers } = useTimersRealtime(session?.id)
 
   useEffect(() => {
@@ -107,25 +107,15 @@ export function StudentLiveLessonPage() {
           style={{ background: team.background }}
           data-testid="live-activity-banner"
         >
-          <p className="text-xs font-bold uppercase tracking-[0.14em]" style={{ color: team.accent }}>
-            Live Activity
-          </p>
-          <h2 className="mt-1 break-words text-2xl font-extrabold text-[var(--color-text-heading)]">
+          <h2 className="break-words text-2xl font-extrabold text-[var(--color-text-heading)]">
             {stageTitle(session.currentStage)}
           </h2>
           <p className="mt-1 text-sm text-[var(--color-text-secondary)]">
-            Follow this screen — your teacher controls the lesson.
+            Answer here — your teacher sees your work live.
           </p>
           {teamTimer ? (
             <p className="mt-2 text-lg font-extrabold" style={{ color: team.accent }}>
               Timer {formatTimer(teamTimer.remaining)}
-            </p>
-          ) : null}
-          {lastSyncAt ? (
-            <p className="mt-1 text-[10px] text-[var(--color-text-muted)]">
-              Synced {new Date(lastSyncAt).toLocaleTimeString()}
-              {lastLatencyMs != null ? ` · ~${lastLatencyMs}ms` : ''}
-              {session.stageRevision != null ? ` · rev ${session.stageRevision}` : ''}
             </p>
           ) : null}
         </div>

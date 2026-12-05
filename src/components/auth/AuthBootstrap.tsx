@@ -8,7 +8,6 @@ import { useSessionStore } from '../../store/sessionStore'
  * Students: never treat zustand alone as SSOT — re-bind to session_participants.
  */
 export function AuthBootstrap() {
-  const participant = useSessionStore((s) => s.participant)
   const setParticipant = useSessionStore((s) => s.setParticipant)
   const setSession = useSessionStore((s) => s.setSession)
 
@@ -21,7 +20,16 @@ export function AuthBootstrap() {
     async function hydrateFromAuth() {
       const { data: sessionData } = await supabase!.auth.getSession()
       const user = sessionData.session?.user
-      if (!user || cancelled) return
+      if (cancelled) return
+
+      // Stale zustand teacher/student must not outlive a missing Supabase session.
+      if (!user) {
+        const local = useSessionStore.getState().participant
+        if (local?.role === 'teacher') {
+          useSessionStore.getState().clearLocalSession()
+        }
+        return
+      }
 
       const { data: profile } = await supabase!
         .from('profiles')
@@ -41,7 +49,7 @@ export function AuthBootstrap() {
       }
 
       // Student / observer anonymous users have no teacher profile row.
-      if (participant?.role === 'teacher') return
+      if (useSessionStore.getState().participant?.role === 'teacher') return
 
       const restored = await restoreStudentMembership(user.id)
       if (cancelled || !restored) return
@@ -51,8 +59,14 @@ export function AuthBootstrap() {
 
     void hydrateFromAuth()
 
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (!session?.user) return
+    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_OUT' || !session?.user) {
+        const local = useSessionStore.getState().participant
+        if (local?.role === 'teacher') {
+          useSessionStore.getState().clearLocalSession()
+        }
+        return
+      }
       void hydrateFromAuth()
     })
 
@@ -60,7 +74,7 @@ export function AuthBootstrap() {
       cancelled = true
       sub.subscription.unsubscribe()
     }
-  }, [participant?.role, setParticipant, setSession])
+  }, [setParticipant, setSession])
 
   return null
 }

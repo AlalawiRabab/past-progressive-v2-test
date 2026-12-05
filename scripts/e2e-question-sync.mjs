@@ -15,27 +15,67 @@ const APP = (process.env.E2E_APP_URL || 'https://alalawirabab.github.io/past-pro
 )
 const AUTH = '.auth/teacher.json'
 const HEADED = process.env.E2E_HEADED === '1'
+const TEACHER_EMAIL = process.env.TEACHER_EMAIL || ''
+const TEACHER_PASSWORD = process.env.TEACHER_PASSWORD || ''
 const results = []
 const log = (name, ok, detail = '') => {
   results.push({ name, status: ok ? 'Passed' : 'Failed', detail })
   console.log(`${ok ? 'PASS' : 'FAIL'} | ${name}${detail ? ' — ' + detail : ''}`)
 }
 
+async function saveAuth(ctx) {
+  fs.mkdirSync('.auth', { recursive: true })
+  await ctx.storageState({ path: AUTH })
+}
+
+async function hasLiveSupabaseSession(page) {
+  return page.evaluate(async () => {
+    const key = Object.keys(localStorage).find((k) => k.includes('auth-token'))
+    if (!key) return false
+    try {
+      const parsed = JSON.parse(localStorage.getItem(key) || '{}')
+      const exp = Number(parsed.expires_at || 0)
+      return Boolean(parsed.access_token && exp * 1000 > Date.now())
+    } catch {
+      return false
+    }
+  })
+}
+
+async function loginWithEnv(page) {
+  await page.goto(`${APP}#/teacher/login`, { waitUntil: 'domcontentloaded' })
+  await page.locator('input[name="email"]').fill(TEACHER_EMAIL)
+  await page.locator('input[name="password"]').fill(TEACHER_PASSWORD)
+  await page.locator('form button[type="submit"]').click()
+  await page.waitForURL(/#\/teacher(?!\/login)/, { timeout: 45000 })
+}
+
 async function ensureTeacherAuth(page, ctx) {
   await page.goto(`${APP}#/teacher`, { waitUntil: 'domcontentloaded' })
-  await page.waitForTimeout(1200)
-  if (!/teacher\/login/.test(page.url())) {
-    log('Teacher auth', true)
+  await page.waitForTimeout(1500)
+  const live = await hasLiveSupabaseSession(page)
+  if (live && !/teacher\/login/.test(page.url())) {
+    log('Teacher auth', true, 'storageState live')
+    return
+  }
+  if (TEACHER_EMAIL && TEACHER_PASSWORD) {
+    await loginWithEnv(page)
+    await saveAuth(ctx)
+    log('Teacher auth', true, 'env login')
     return
   }
   if (!HEADED) {
-    log('Teacher auth', false, 'expired — run E2E_HEADED=1 and sign in once')
+    log(
+      'Teacher auth',
+      false,
+      'expired — set TEACHER_EMAIL/TEACHER_PASSWORD or run E2E_HEADED=1 and sign in once',
+    )
     process.exit(1)
   }
+  await page.goto(`${APP}#/teacher/login`, { waitUntil: 'domcontentloaded' })
   console.log('\nSign in as teacher in the opened window (up to 10 minutes)…\n')
   await page.waitForURL(/#\/teacher(?!\/login)/, { timeout: 600_000 })
-  fs.mkdirSync('.auth', { recursive: true })
-  await ctx.storageState({ path: AUTH })
+  await saveAuth(ctx)
   log('Teacher auth', true, 'manual login saved')
 }
 
@@ -129,8 +169,9 @@ async function main() {
         const rows = [...document.querySelectorAll('[data-testid="live-student-answer-row"]')]
         return rows.some((r) => {
           const nameOk = /Layla Sync/i.test(r.textContent || '')
+          const answer = (r.getAttribute('data-answer') || '').toLowerCase()
           const mark = r.getAttribute('data-mark')
-          return nameOk && (mark === 'correct' || mark === 'incorrect' || mark === 'answered')
+          return nameOk && answer.includes('was') && mark && mark !== 'waiting'
         })
       },
       null,
@@ -140,10 +181,11 @@ async function main() {
     const row = teacher.locator('[data-testid="live-student-answer-row"]', { hasText: 'Layla Sync' }).first()
     const rowText = await row.innerText()
     const mark = await row.getAttribute('data-mark')
+    const answerText = await row.getAttribute('data-answer')
     log(
-      '4. Teacher sees name + mark',
-      /Layla Sync/i.test(rowText) && Boolean(mark && mark !== 'waiting'),
-      `${answerMs}ms · mark=${mark} · ${rowText.slice(0, 80)}`,
+      '4. Teacher sees name + real answer',
+      /Layla Sync/i.test(rowText) && /was/i.test(answerText || '') && Boolean(mark && mark !== 'waiting'),
+      `${answerMs}ms · mark=${mark} · answer=${answerText} · ${rowText.slice(0, 80)}`,
     )
 
     const qNum = await teacher.getByTestId('teacher-question-number').innerText().catch(() => '')
